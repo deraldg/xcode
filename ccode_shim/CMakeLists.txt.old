@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.20)
+project(ccode_shim LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Resolve roots: xcode/ccode_shim -> ../.. == code/
+get_filename_component(ROOT_ABS "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+set(CCODE_ROOT "${ROOT_ABS}/ccode")
+set(PCODE_ROOT "${ROOT_ABS}/pcode")
+
+message(STATUS "ccode root = ${CCODE_ROOT}")
+message(STATUS "pcode root = ${PCODE_ROOT}")
+
+# Collect sources (recursive for nested dirs)
+file(GLOB_RECURSE CCODE_CLI    CONFIGURE_DEPENDS "${CCODE_ROOT}/src/cli/*.cpp")
+file(GLOB_RECURSE CCODE_XBASE  CONFIGURE_DEPENDS "${CCODE_ROOT}/src/xbase/*.cpp")target
+file(GLOB_RECURSE CCODE_XINDEX CONFIGURE_DEPENDS "${CCODE_ROOT}/src/xindex/*.cpp")
+set(CCODE_SOURCES ${CCODE_CLI} ${CCODE_XBASE} ${CCODE_XINDEX})
+
+# Exclude unintended paths (build trees, stray copies)
+list(FILTER CCODE_SOURCES EXCLUDE REGEX "/build/")
+list(FILTER CCODE_SOURCES EXCLUDE REGEX ".*/New[ ]folder/.*")
+list(FILTER CCODE_SOURCES EXCLUDE REGEX "CompilerIdCXX")
+
+if (EXISTS "${CCODE_ROOT}/include/xbase.hpp")
+  message(STATUS "check: found ${CCODE_ROOT}/include/xbase.hpp")
+else()
+  message(WARNING "check: missing ${CCODE_ROOT}/include/xbase.hpp")
+endif()
+
+message(STATUS "total src : ${CCODE_SOURCES}")
+
+# Common include roots (covers .hpp/.h under include/ and headers co-located in src/)
+set(CCODE_INCLUDE_DIRS
+  "${CCODE_ROOT}"
+  "${CCODE_ROOT}/include"
+  "${CCODE_ROOT}/include/cli"
+  "${CCODE_ROOT}/include/xbase"
+  "${CCODE_ROOT}/include/xindex"
+  "${CCODE_ROOT}/src"
+  "${CCODE_ROOT}/src/cli"
+  "${CCODE_ROOT}/src/xbase"
+  "${CCODE_ROOT}/src/xindex"
+)
+
+if (NOT CCODE_SOURCES)
+  message(WARNING "No ccode sources found — using placeholder + stub main.")
+  add_executable(xdot
+    ${CMAKE_CURRENT_LIST_DIR}/ccode_placeholder.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/ccode_main_stub.cpp
+  )
+  target_include_directories(xdot PRIVATE ${CCODE_INCLUDE_DIRS} "${PCODE_ROOT}/include")
+else()
+  # after set(CCODE_INCLUDE_DIRS ...)
+  include_directories(${CCODE_INCLUDE_DIRS})
+
+  # Build real ccode objects and link them into xdot (uses ccode/src/cli/main.cpp)
+  add_library(ccode_obj OBJECT ${CCODE_SOURCES})
+  target_include_directories(ccode_obj PUBLIC ${CCODE_INCLUDE_DIRS})
+
+  add_executable(xdot $<TARGET_OBJECTS:ccode_obj>)
+  target_include_directories(xdot PRIVATE ${CCODE_INCLUDE_DIRS} "${PCODE_ROOT}/include")
+endif()
+
+
+# Link pcode's index stub (provided by the top-level xcode CMake)
+target_link_libraries(xdot PRIVATE index_stub)
+
+if (MSVC)
+  target_compile_options(xdot PRIVATE /W3)
+endif()

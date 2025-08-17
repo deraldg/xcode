@@ -1,0 +1,10 @@
+# Only the xcode sandbox stuff
+/build/
+/_ccode_build/
+/_pcode_build/
+/CMakeFiles/
+/CMakeCache.txt
+/Testing/
+/*.user
+/*.suo
+/*.vcxproj.user
